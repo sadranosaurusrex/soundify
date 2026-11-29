@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/music_provider.dart';
 import '../../providers/player_provider.dart';
 import '../auth/login_screen.dart';
 
@@ -76,6 +77,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onPressed: () async {
               Navigator.of(ctx).pop();
               context.read<PlayerProvider>().stopAndClose();
+              context.read<MusicProvider>().clearUserData();
               await context.read<AuthProvider>().logout();
               if (mounted) {
                 Navigator.of(context).pushAndRemoveUntil(

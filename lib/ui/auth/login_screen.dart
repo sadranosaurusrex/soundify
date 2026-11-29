@@ -5,6 +5,7 @@ import '../../providers/auth_provider.dart';
 import '../main_shell.dart';
 import '../widgets/custom_text_field.dart';
 import 'forgot_password_screen.dart';
+import 'otp_verification_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -42,13 +43,97 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(builder: (_) => const MainShell()),
       );
     } else if (auth.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage!),
-          backgroundColor: AppColors.error,
-        ),
+      _showErrorSnackBar(
+        auth.errorMessage!,
+        offerOtp: auth.lastErrorCode == 'account_not_verified',
       );
     }
+  }
+
+  void _showErrorSnackBar(String message, {bool offerOtp = false}) {
+    final email = _emailController.text.trim();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.error,
+        action: offerOtp
+            ? SnackBarAction(
+                label: 'تأیید با OTP',
+                textColor: Colors.white,
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => OtpVerificationScreen(
+                        email: email,
+                        autoRequestOtp: true,
+                      ),
+                    ),
+                  );
+                },
+              )
+            : null,
+      ),
+    );
+  }
+
+  void _openOtpVerification() {
+    final currentEmail = _emailController.text.trim();
+    if (currentEmail.contains('@') && currentEmail.contains('.')) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => OtpVerificationScreen(
+            email: currentEmail,
+            autoRequestOtp: true,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final emailCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text(
+          'تأیید حساب با کد یکبار مصرف',
+          style: TextStyle(color: AppColors.textPrimary, fontSize: 17),
+        ),
+        content: TextField(
+          controller: emailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(color: AppColors.textPrimary),
+          decoration: const InputDecoration(
+            labelText: 'ایمیل ثبت‌نام شده',
+            hintText: 'student@example.com',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(minimumSize: const Size(90, 40)),
+            onPressed: () {
+              final email = emailCtrl.text.trim();
+              if (!email.contains('@') || !email.contains('.')) return;
+              Navigator.of(ctx).pop();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => OtpVerificationScreen(
+                    email: email,
+                    autoRequestOtp: true,
+                  ),
+                ),
+              );
+            },
+            child: const Text('ارسال کد'),
+          ),
+        ],
+      ),
+    ).then((_) => emailCtrl.dispose());
   }
 
   Future<void> _loginWithBiometrics() async {
@@ -62,12 +147,7 @@ class _LoginScreenState extends State<LoginScreen> {
         MaterialPageRoute(builder: (_) => const MainShell()),
       );
     } else if (auth.errorMessage != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(auth.errorMessage!),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      _showErrorSnackBar(auth.errorMessage!);
     }
   }
 
@@ -171,25 +251,37 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 12),
 
-                  // Forgot Password Link
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const ForgotPasswordScreen(),
+                  // Forgot Password & OTP Verification Links
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        onPressed: _openOtpVerification,
+                        child: const Text(
+                          'تأیید حساب (OTP)',
+                          style: TextStyle(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
                           ),
-                        );
-                      },
-                      child: const Text(
-                        'رمز عبور خود را فراموش کرده‌اید؟',
-                        style: TextStyle(
-                          color: AppColors.primary,
-                          fontSize: 13,
                         ),
                       ),
-                    ),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const ForgotPasswordScreen(),
+                            ),
+                          );
+                        },
+                        child: const Text(
+                          'رمز عبور خود را فراموش کرده‌اید؟',
+                          style: TextStyle(
+                            color: AppColors.primary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 20),
 

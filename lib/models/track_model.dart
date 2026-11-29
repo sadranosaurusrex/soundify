@@ -31,7 +31,7 @@ class TrackModel {
       duration: (json['duration'] as num?)?.toInt() ?? 0,
       streamUrl: json['stream_url'] as String? ?? '',
       isFavorite: json['is_favorite'] as bool? ?? false,
-      position: json['position'] as int?,
+      position: (json['position'] as num?)?.toInt(),
     );
   }
 

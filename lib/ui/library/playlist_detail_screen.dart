@@ -25,6 +25,7 @@ class PlaylistDetailScreen extends StatefulWidget {
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   PlaylistModel? _playlist;
   bool _isLoading = true;
+  String? _errorMessage;
 
   @override
   void initState() {
@@ -33,12 +34,16 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   }
 
   Future<void> _loadDetails() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
     final music = context.read<MusicProvider>();
     final detailed = await music.getPlaylistDetails(widget.playlistId);
     if (mounted) {
       setState(() {
         _playlist = detailed;
+        _errorMessage = detailed == null ? (music.actionError ?? 'خطا در دریافت اطلاعات پلی‌لیست.') : null;
         _isLoading = false;
       });
     }
@@ -47,51 +52,79 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
   void _showEditDialog() {
     final nameCtrl = TextEditingController(text: _playlist?.name ?? widget.playlistName);
     final descCtrl = TextEditingController(text: _playlist?.description ?? '');
+    bool isPublic = _playlist?.isPublic ?? false;
 
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('ویرایش پلی‌لیست', style: TextStyle(color: AppColors.textPrimary)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              style: const TextStyle(color: AppColors.textPrimary),
-              decoration: const InputDecoration(labelText: 'نام پلی‌لیست'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          title: const Text('ویرایش پلی‌لیست', style: TextStyle(color: AppColors.textPrimary)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                style: const TextStyle(color: AppColors.textPrimary),
+                decoration: const InputDecoration(labelText: 'نام پلی‌لیست'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descCtrl,
+                style: const TextStyle(color: AppColors.textPrimary),
+                decoration: const InputDecoration(labelText: 'توضیحات (اختیاری)'),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: AppColors.primary,
+                title: const Text(
+                  'پلی‌لیست عمومی',
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
+                ),
+                value: isPublic,
+                onChanged: (val) => setDialogState(() => isPublic = val),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: descCtrl,
-              style: const TextStyle(color: AppColors.textPrimary),
-              decoration: const InputDecoration(labelText: 'توضیحات (اختیاری)'),
+            ElevatedButton(
+              onPressed: () async {
+                if (nameCtrl.text.trim().isEmpty) return;
+                Navigator.of(ctx).pop();
+                final music = context.read<MusicProvider>();
+                final ok = await music.updatePlaylist(
+                  id: widget.playlistId,
+                  name: nameCtrl.text.trim(),
+                  description: descCtrl.text.trim(),
+                  isPublic: isPublic,
+                );
+                if (!mounted) return;
+                if (ok) {
+                  await _loadDetails();
+                } else if (music.actionError != null) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(music.actionError!),
+                      backgroundColor: AppColors.error,
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(minimumSize: const Size(80, 40)),
+              child: const Text('ذخیره'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (nameCtrl.text.trim().isEmpty) return;
-              Navigator.of(ctx).pop();
-              final music = context.read<MusicProvider>();
-              await music.updatePlaylist(
-                id: widget.playlistId,
-                name: nameCtrl.text.trim(),
-                description: descCtrl.text.trim(),
-              );
-              _loadDetails();
-            },
-            style: ElevatedButton.styleFrom(minimumSize: const Size(80, 40)),
-            child: const Text('ذخیره'),
-          ),
-        ],
       ),
-    );
+    ).then((_) {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+    });
   }
 
   void _confirmDelete() {
@@ -151,7 +184,12 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
       ),
       body: _isLoading
           ? const LoadingIndicator(message: 'در حال بارگذاری جزئیات...')
-          : Column(
+          : _errorMessage != null
+              ? ErrorRetryView(
+                  message: _errorMessage!,
+                  onRetry: _loadDetails,
+                )
+              : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Playlist Header

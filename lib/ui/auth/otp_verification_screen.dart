@@ -8,10 +8,12 @@ import 'login_screen.dart';
 
 class OtpVerificationScreen extends StatefulWidget {
   final String email;
+  final bool autoRequestOtp;
 
   const OtpVerificationScreen({
     super.key,
     required this.email,
+    this.autoRequestOtp = false,
   });
 
   @override
@@ -30,6 +32,32 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   void initState() {
     super.initState();
     _startCountdown();
+    if (widget.autoRequestOtp) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _requestInitialOtp();
+      });
+    }
+  }
+
+  Future<void> _requestInitialOtp() async {
+    final auth = context.read<AuthProvider>();
+    final success = await auth.resendOtp(widget.email);
+    if (!mounted) return;
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('کد تایید به ایمیل شما ارسال شد.'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    } else if (auth.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(auth.errorMessage!),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   void _startCountdown() {
@@ -40,6 +68,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
 
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (_secondsRemaining > 0) {
         setState(() => _secondsRemaining--);
       } else {

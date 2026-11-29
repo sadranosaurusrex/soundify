@@ -12,19 +12,29 @@ class ApiException implements Exception {
   });
 
   factory ApiException.fromDioException(DioException dioException) {
-    int? status = dioException.response?.statusCode;
+    final int? status = dioException.response?.statusCode;
     String? code;
     String message = 'خطایی در ارتباط با سرور رخ داد.';
 
-    if (dioException.response?.data != null &&
-        dioException.response?.data is Map) {
-      final data = dioException.response!.data as Map;
-      if (data.containsKey('error') && data['error'] is Map) {
-        final err = data['error'] as Map;
+    final rawData = dioException.response?.data;
+    if (rawData is Map) {
+      if (rawData['error'] is Map) {
+        final err = rawData['error'] as Map;
         code = err['code']?.toString();
-        message = err['message']?.toString() ?? message;
-      } else if (data.containsKey('message')) {
-        message = data['message'].toString();
+        if (err['message'] != null && err['message'].toString().isNotEmpty) {
+          message = err['message'].toString();
+        }
+      } else if (rawData['detail'] != null) {
+        message = rawData['detail'].toString();
+      } else if (rawData['message'] != null) {
+        message = rawData['message'].toString();
+      } else if (rawData.isNotEmpty) {
+        final firstVal = rawData.values.first;
+        if (firstVal is List && firstVal.isNotEmpty) {
+          message = firstVal.first.toString();
+        } else if (firstVal != null) {
+          message = firstVal.toString();
+        }
       }
     }
 
@@ -72,13 +82,24 @@ class ApiException implements Exception {
         case DioExceptionType.connectionError:
           message = 'عدم برقراری ارتباط با اینترنت یا سرور.';
           break;
+        case DioExceptionType.cancel:
+          message = 'درخواست لغو شد.';
+          break;
         default:
-          if (status == 401) {
+          if (status == 400) {
+            message = message == 'خطایی در ارتباط با سرور رخ داد.'
+                ? 'اطلاعات وارد شده نامعتبر است.'
+                : message;
+          } else if (status == 401) {
             message = 'نشست کاربری شما منقضی شده است.';
+          } else if (status == 403) {
+            message = 'شما به این بخش دسترسی ندارید.';
           } else if (status == 404) {
             message = 'مورد درخواستی یافت نشد.';
-          } else if (status == 500) {
-            message = 'خطای داخلی سرور.';
+          } else if (status == 429) {
+            message = 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً کمی صبر کنید.';
+          } else if (status == 500 || status == 502 || status == 503) {
+            message = 'خطای داخلی سرور. لطفاً بعداً امتحان کنید.';
           }
       }
     }

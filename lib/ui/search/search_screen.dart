@@ -26,6 +26,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _onSearchChanged(String query) {
+    setState(() {});
     _debounce.run(() {
       if (mounted) {
         context.read<MusicProvider>().searchTracks(query);
@@ -68,7 +69,9 @@ class _SearchScreenState extends State<SearchScreen> {
                           ? IconButton(
                               icon: const Icon(Icons.clear_rounded, color: AppColors.textMuted),
                               onPressed: () {
+                                _debounce.cancel();
                                 _searchController.clear();
+                                setState(() {});
                                 music.searchTracks('');
                               },
                             )

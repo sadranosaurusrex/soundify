@@ -14,6 +14,7 @@ class AuthProvider extends ChangeNotifier {
   UserModel? _currentUser;
   bool _isLoading = false;
   String? _errorMessage;
+  String? _lastErrorCode;
   bool _isBiometricEnabled = false;
   DeviceSecurityStatus? _deviceSecurity;
 
@@ -21,6 +22,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isAuthenticated => _currentUser != null;
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
+  String? get lastErrorCode => _lastErrorCode;
   bool get isBiometricEnabled => _isBiometricEnabled;
   DeviceSecurityStatus? get deviceSecurity => _deviceSecurity;
 
@@ -37,6 +39,7 @@ class AuthProvider extends ChangeNotifier {
 
   void clearError() {
     _errorMessage = null;
+    _lastErrorCode = null;
     notifyListeners();
   }
 
@@ -77,6 +80,7 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     _isLoading = true;
     _errorMessage = null;
+    _lastErrorCode = null;
     notifyListeners();
 
     try {
@@ -100,6 +104,7 @@ class AuthProvider extends ChangeNotifier {
       }
     } on ApiException catch (e) {
       _errorMessage = e.message;
+      _lastErrorCode = e.code;
     } catch (e) {
       _errorMessage = 'خطایی هنگام ورود رخ داد.';
     }

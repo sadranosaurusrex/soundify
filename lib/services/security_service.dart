@@ -19,7 +19,10 @@ class DeviceSecurityStatus {
 }
 
 class SecurityService {
-  final LocalAuthentication _localAuth = LocalAuthentication();
+  final LocalAuthentication _localAuth;
+
+  SecurityService({LocalAuthentication? localAuth})
+      : _localAuth = localAuth ?? LocalAuthentication();
 
   // --- Biometric Authentication ---
   Future<bool> canAuthenticateWithBiometrics() async {
@@ -78,7 +81,6 @@ class SecurityService {
   }
 
   bool _checkAndroidRoot() {
-    // Check known root binaries / su paths
     final suPaths = [
       '/system/app/Superuser.apk',
       '/sbin/su',
@@ -98,7 +100,6 @@ class SecurityService {
       }
     }
 
-    // Try executing su if possible
     try {
       final res = Process.runSync('which', ['su']);
       if (res.exitCode == 0 && res.stdout.toString().trim().isNotEmpty) {
@@ -110,10 +111,12 @@ class SecurityService {
   }
 
   bool _checkAndroidEmulator() {
-    // Common emulator file markers or environment cues
     final emulatorPaths = [
       '/dev/socket/qemud',
       '/dev/qemu_pipe',
+      '/dev/goldfish_pipe',
+      '/sys/qemu_trace',
+      '/system/lib/libc_malloc_debug_qemu.so',
     ];
 
     for (final path in emulatorPaths) {
@@ -121,6 +124,18 @@ class SecurityService {
         return true;
       }
     }
+
+    try {
+      final qemu = Process.runSync('getprop', ['ro.kernel.qemu']);
+      if (qemu.exitCode == 0 && qemu.stdout.toString().trim() == '1') {
+        return true;
+      }
+      final hardware = Process.runSync('getprop', ['ro.hardware']);
+      final hwVal = hardware.stdout.toString().toLowerCase();
+      if (hwVal.contains('goldfish') || hwVal.contains('ranchu')) {
+        return true;
+      }
+    } catch (_) {}
 
     return false;
   }

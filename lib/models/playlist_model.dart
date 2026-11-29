@@ -31,7 +31,7 @@ class PlaylistModel {
     }
 
     return PlaylistModel(
-      id: json['id'] as int? ?? 0,
+      id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name'] as String? ?? 'پلی‌لیست بدون نام',
       description: json['description'] as String?,
       isPublic: json['is_public'] as bool? ?? false,

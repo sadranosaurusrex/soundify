@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../core/constants/api_endpoints.dart';
 import '../core/network/api_client.dart';
@@ -13,6 +14,9 @@ class MusicProvider extends ChangeNotifier {
   List<TrackModel> _featuredTracks = [];
   List<TrackModel> _allTracks = [];
   bool _isLoadingHome = false;
+  bool _isLoadingMore = false;
+  bool _hasMoreTracks = true;
+  int _currentPage = 1;
   String? _homeError;
 
   // Search data
@@ -20,6 +24,8 @@ class MusicProvider extends ChangeNotifier {
   bool _isSearching = false;
   String? _searchError;
   String _lastSearchQuery = '';
+  int _searchRequestId = 0;
+  CancelToken? _searchCancelToken;
 
   // Favorites data
   List<TrackModel> _favoriteTracks = [];
@@ -29,11 +35,14 @@ class MusicProvider extends ChangeNotifier {
   // Playlists data
   List<PlaylistModel> _playlists = [];
   bool _isLoadingPlaylists = false;
+  String? _actionError;
 
   // Getters
   List<TrackModel> get featuredTracks => _featuredTracks;
   List<TrackModel> get allTracks => _allTracks;
   bool get isLoadingHome => _isLoadingHome;
+  bool get isLoadingMore => _isLoadingMore;
+  bool get hasMoreTracks => _hasMoreTracks;
   String? get homeError => _homeError;
 
   List<TrackModel> get searchResults => _searchResults;
@@ -47,13 +56,36 @@ class MusicProvider extends ChangeNotifier {
 
   List<PlaylistModel> get playlists => _playlists;
   bool get isLoadingPlaylists => _isLoadingPlaylists;
+  String? get actionError => _actionError;
 
   MusicProvider({required this.apiClient});
+
+  void clearActionError() {
+    _actionError = null;
+  }
+
+  void clearUserData() {
+    _featuredTracks = [];
+    _allTracks = [];
+    _currentPage = 1;
+    _hasMoreTracks = true;
+    _homeError = null;
+    _searchResults = [];
+    _searchError = null;
+    _lastSearchQuery = '';
+    _favoriteTracks = [];
+    _favoriteIds.clear();
+    _playlists = [];
+    _actionError = null;
+    notifyListeners();
+  }
 
   // --- Home Data ---
   Future<void> fetchHomeData() async {
     _isLoadingHome = true;
     _homeError = null;
+    _currentPage = 1;
+    _hasMoreTracks = true;
     notifyListeners();
 
     try {
@@ -70,10 +102,10 @@ class MusicProvider extends ChangeNotifier {
         _featuredTracks = paginated.results;
       }
 
-      // 2. All tracks catalog
+      // 2. All tracks catalog (page 1)
       final allRes = await apiClient.get(
         ApiEndpoints.tracks,
-        queryParameters: {'page_size': 25},
+        queryParameters: {'page': 1, 'page_size': 25},
       );
       if (allRes.statusCode == 200 && allRes.data != null) {
         final paginated = PaginatedResponse<TrackModel>.fromJson(
@@ -81,9 +113,13 @@ class MusicProvider extends ChangeNotifier {
           (json) => TrackModel.fromJson(json),
         );
         _allTracks = paginated.results;
+        _hasMoreTracks = paginated.hasMore;
       }
 
-      // 3. User favorites
+      // Seed favorite IDs from tracks response, then sync full favorites list
+      for (final t in [..._featuredTracks, ..._allTracks]) {
+        if (t.isFavorite) _favoriteIds.add(t.id);
+      }
       await fetchFavorites();
 
       _isLoadingHome = false;
@@ -99,17 +135,58 @@ class MusicProvider extends ChangeNotifier {
     }
   }
 
-  // --- Search Tracks (with Debounce caller) ---
+  Future<void> loadMoreTracks() async {
+    if (_isLoadingMore || !_hasMoreTracks || _isLoadingHome) return;
+
+    _isLoadingMore = true;
+    notifyListeners();
+
+    try {
+      final nextPage = _currentPage + 1;
+      final res = await apiClient.get(
+        ApiEndpoints.tracks,
+        queryParameters: {'page': nextPage, 'page_size': 25},
+      );
+
+      if (res.statusCode == 200 && res.data != null) {
+        final paginated = PaginatedResponse<TrackModel>.fromJson(
+          res.data as Map<String, dynamic>,
+          (json) => TrackModel.fromJson(json),
+        );
+        _allTracks = [..._allTracks, ...paginated.results];
+        _currentPage = nextPage;
+        _hasMoreTracks = paginated.hasMore;
+        for (final t in paginated.results) {
+          if (t.isFavorite) _favoriteIds.add(t.id);
+        }
+      }
+    } catch (_) {
+      // Fail silently on scroll load-more; user can retry
+    }
+
+    _isLoadingMore = false;
+    notifyListeners();
+  }
+
+  // --- Search Tracks (with Debounce + CancelToken + race-condition guard) ---
   Future<void> searchTracks(String query) async {
     final trimmed = query.trim();
     _lastSearchQuery = trimmed;
+    final requestId = ++_searchRequestId;
+
+    _searchCancelToken?.cancel();
+    _searchCancelToken = null;
 
     if (trimmed.isEmpty) {
       _searchResults = [];
       _isSearching = false;
+      _searchError = null;
       notifyListeners();
       return;
     }
+
+    final cancelToken = CancelToken();
+    _searchCancelToken = cancelToken;
 
     _isSearching = true;
     _searchError = null;
@@ -119,7 +196,10 @@ class MusicProvider extends ChangeNotifier {
       final res = await apiClient.get(
         ApiEndpoints.tracks,
         queryParameters: {'q': trimmed, 'page_size': 30},
+        cancelToken: cancelToken,
       );
+
+      if (requestId != _searchRequestId) return;
 
       if (res.statusCode == 200 && res.data != null) {
         final paginated = PaginatedResponse<TrackModel>.fromJson(
@@ -129,13 +209,17 @@ class MusicProvider extends ChangeNotifier {
         _searchResults = paginated.results;
       }
     } on ApiException catch (e) {
+      if (requestId != _searchRequestId || cancelToken.isCancelled) return;
       _searchError = e.message;
     } catch (_) {
+      if (requestId != _searchRequestId || cancelToken.isCancelled) return;
       _searchError = 'خطایی در جستجو رخ داد.';
     }
 
-    _isSearching = false;
-    notifyListeners();
+    if (requestId == _searchRequestId) {
+      _isSearching = false;
+      notifyListeners();
+    }
   }
 
   // --- Favorites Management ---
@@ -168,6 +252,7 @@ class MusicProvider extends ChangeNotifier {
 
   Future<void> toggleFavorite(TrackModel track) async {
     final currentlyFavorite = _favoriteIds.contains(track.id);
+    _actionError = null;
 
     // Optimistic UI update
     if (currentlyFavorite) {
@@ -188,17 +273,24 @@ class MusicProvider extends ChangeNotifier {
           data: {'track_id': track.id},
         );
       }
+    } on ApiException catch (e) {
+      _actionError = e.message;
+      _revertFavoriteOptimisticUpdate(track, currentlyFavorite);
     } catch (_) {
-      // Revert if API fails
-      if (currentlyFavorite) {
-        _favoriteIds.add(track.id);
-        _favoriteTracks.insert(0, track);
-      } else {
-        _favoriteIds.remove(track.id);
-        _favoriteTracks.removeWhere((t) => t.id == track.id);
-      }
-      notifyListeners();
+      _actionError = 'خطا در به‌روزرسانی علاقه‌مندی‌ها.';
+      _revertFavoriteOptimisticUpdate(track, currentlyFavorite);
     }
+  }
+
+  void _revertFavoriteOptimisticUpdate(TrackModel track, bool wasFavorite) {
+    if (wasFavorite) {
+      _favoriteIds.add(track.id);
+      _favoriteTracks.insert(0, track.copyWith(isFavorite: true));
+    } else {
+      _favoriteIds.remove(track.id);
+      _favoriteTracks.removeWhere((t) => t.id == track.id);
+    }
+    notifyListeners();
   }
 
   // --- Playlists CRUD ---
@@ -230,6 +322,7 @@ class MusicProvider extends ChangeNotifier {
     String? description,
     bool isPublic = false,
   }) async {
+    _actionError = null;
     try {
       final res = await apiClient.post(
         ApiEndpoints.playlists,
@@ -247,7 +340,11 @@ class MusicProvider extends ChangeNotifier {
         notifyListeners();
         return newPlaylist;
       }
-    } catch (_) {}
+    } on ApiException catch (e) {
+      _actionError = e.message;
+    } catch (_) {
+      _actionError = 'خطا در ایجاد پلی‌لیست.';
+    }
     return null;
   }
 
@@ -257,6 +354,7 @@ class MusicProvider extends ChangeNotifier {
     String? description,
     bool? isPublic,
   }) async {
+    _actionError = null;
     try {
       final res = await apiClient.patch(
         ApiEndpoints.playlistDetail(id),
@@ -276,11 +374,16 @@ class MusicProvider extends ChangeNotifier {
         }
         return true;
       }
-    } catch (_) {}
+    } on ApiException catch (e) {
+      _actionError = e.message;
+    } catch (_) {
+      _actionError = 'خطا در ویرایش پلی‌لیست.';
+    }
     return false;
   }
 
   Future<bool> deletePlaylist(int id) async {
+    _actionError = null;
     try {
       final res = await apiClient.delete(ApiEndpoints.playlistDetail(id));
       if (res.statusCode == 204 || res.statusCode == 200) {
@@ -288,11 +391,16 @@ class MusicProvider extends ChangeNotifier {
         notifyListeners();
         return true;
       }
-    } catch (_) {}
+    } on ApiException catch (e) {
+      _actionError = e.message;
+    } catch (_) {
+      _actionError = 'خطا در حذف پلی‌لیست.';
+    }
     return false;
   }
 
   Future<PlaylistModel?> getPlaylistDetails(int id) async {
+    _actionError = null;
     try {
       final res = await apiClient.get(ApiEndpoints.playlistDetail(id));
       if (res.statusCode == 200 && res.data != null) {
@@ -304,7 +412,11 @@ class MusicProvider extends ChangeNotifier {
         }
         return detailed;
       }
-    } catch (_) {}
+    } on ApiException catch (e) {
+      _actionError = e.message;
+    } catch (_) {
+      _actionError = 'خطا در دریافت جزئیات پلی‌لیست.';
+    }
     return null;
   }
 
@@ -312,6 +424,7 @@ class MusicProvider extends ChangeNotifier {
     required int playlistId,
     required String trackId,
   }) async {
+    _actionError = null;
     try {
       final res = await apiClient.post(
         ApiEndpoints.playlistTracks(playlistId),
@@ -321,7 +434,11 @@ class MusicProvider extends ChangeNotifier {
         await getPlaylistDetails(playlistId);
         return true;
       }
-    } catch (_) {}
+    } on ApiException catch (e) {
+      _actionError = e.message;
+    } catch (_) {
+      _actionError = 'خطا در افزودن آهنگ به پلی‌لیست.';
+    }
     return false;
   }
 
@@ -329,6 +446,7 @@ class MusicProvider extends ChangeNotifier {
     required int playlistId,
     required String trackId,
   }) async {
+    _actionError = null;
     try {
       final res = await apiClient.delete(
         ApiEndpoints.playlistTrackItem(playlistId, trackId),
@@ -337,7 +455,17 @@ class MusicProvider extends ChangeNotifier {
         await getPlaylistDetails(playlistId);
         return true;
       }
-    } catch (_) {}
+    } on ApiException catch (e) {
+      _actionError = e.message;
+    } catch (_) {
+      _actionError = 'خطا در حذف آهنگ از پلی‌لیست.';
+    }
     return false;
+  }
+
+  @override
+  void dispose() {
+    _searchCancelToken?.cancel();
+    super.dispose();
   }
 }

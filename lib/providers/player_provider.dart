@@ -14,6 +14,7 @@ class PlayerProvider extends ChangeNotifier {
   Duration _duration = Duration.zero;
   bool _isShuffleEnabled = false;
   LoopMode _loopMode = LoopMode.off;
+  String? _errorMessage;
 
   StreamSubscription? _playerStateSub;
   StreamSubscription? _positionSub;
@@ -28,9 +29,15 @@ class PlayerProvider extends ChangeNotifier {
   bool get isShuffleEnabled => _isShuffleEnabled;
   LoopMode get loopMode => _loopMode;
   bool get hasActiveTrack => _currentTrack != null;
+  String? get errorMessage => _errorMessage;
 
   PlayerProvider({required this.audioService}) {
     _initListeners();
+  }
+
+  void clearError() {
+    _errorMessage = null;
+    notifyListeners();
   }
 
   void _initListeners() {
@@ -55,13 +62,11 @@ class PlayerProvider extends ChangeNotifier {
 
     _sequenceSub = audioService.sequenceStateStream.listen((state) {
       if (state != null) {
-        final currentTag = state.currentSource?.tag;
-        if (currentTag != null && currentTag is IndexedAudioSource) {
-          // matched
-        }
         final track = audioService.currentTrack;
         if (track != null && track.id != _currentTrack?.id) {
           _currentTrack = track;
+          _position = Duration.zero;
+          _duration = Duration(seconds: track.duration);
           notifyListeners();
         }
       }
@@ -72,24 +77,37 @@ class PlayerProvider extends ChangeNotifier {
     _currentTrack = track;
     _position = Duration.zero;
     _duration = Duration(seconds: track.duration);
+    _errorMessage = null;
     notifyListeners();
 
-    if (playlist != null && playlist.isNotEmpty) {
-      final index = playlist.indexWhere((t) => t.id == track.id);
-      await audioService.setPlaylist(
-        playlist,
-        initialIndex: index >= 0 ? index : 0,
-      );
-    } else {
-      await audioService.playSingleTrack(track);
+    try {
+      if (playlist != null && playlist.isNotEmpty) {
+        final index = playlist.indexWhere((t) => t.id == track.id);
+        await audioService.setPlaylist(
+          playlist,
+          initialIndex: index >= 0 ? index : 0,
+        );
+      } else {
+        await audioService.playSingleTrack(track);
+      }
+    } catch (_) {
+      _errorMessage = 'خطا در پخش قطعه صوتی. اتصال اینترنت خود را بررسی کنید.';
+      _isBuffering = false;
+      _isPlaying = false;
+      notifyListeners();
     }
   }
 
   Future<void> togglePlayPause() async {
-    if (_isPlaying) {
-      await audioService.pause();
-    } else {
-      await audioService.play();
+    try {
+      if (_isPlaying) {
+        await audioService.pause();
+      } else {
+        await audioService.play();
+      }
+    } catch (_) {
+      _errorMessage = 'خطا در کنترل پخش.';
+      notifyListeners();
     }
   }
 

@@ -17,7 +17,7 @@ class PaginatedResponse<T> {
   ) {
     final list = json['results'] as List? ?? [];
     return PaginatedResponse<T>(
-      count: json['count'] as int? ?? 0,
+      count: (json['count'] as num?)?.toInt() ?? 0,
       next: json['next'] as String?,
       previous: json['previous'] as String?,
       results: list.map((item) => fromJsonT(item as Map<String, dynamic>)).toList(),

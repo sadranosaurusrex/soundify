@@ -4,31 +4,36 @@ import '../storage/secure_storage_service.dart';
 import 'api_exceptions.dart';
 
 class ApiClient {
+  static const Map<String, String> defaultHeaders = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+    'User-Agent': 'SoundifyApp/1.0 (Flutter; Android)',
+  };
+
   late final Dio dio;
+  final Dio? _refreshDio;
   final SecureStorageService secureStorageService;
   void Function()? onSessionExpired;
 
   ApiClient({
     required this.secureStorageService,
     this.onSessionExpired,
-  }) {
-    dio = Dio(
-      BaseOptions(
-        baseUrl: ApiEndpoints.baseUrl,
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 15),
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'User-Agent': 'SoundifyApp/1.0 (Flutter; Android)',
-        },
-      ),
-    );
+    Dio? dioInstance,
+    Dio? refreshDioInstance,
+  }) : _refreshDio = refreshDioInstance {
+    dio = dioInstance ??
+        Dio(
+          BaseOptions(
+            baseUrl: ApiEndpoints.baseUrl,
+            connectTimeout: const Duration(seconds: 15),
+            receiveTimeout: const Duration(seconds: 15),
+            headers: Map<String, dynamic>.from(defaultHeaders),
+          ),
+        );
 
     dio.interceptors.add(
       QueuedInterceptorsWrapper(
         onRequest: (options, handler) async {
-          // If authorization header is not explicitly set, fetch token
           if (!options.headers.containsKey('Authorization')) {
             final token = await secureStorageService.getAccessToken();
             if (token != null && token.isNotEmpty) {
@@ -38,47 +43,51 @@ class ApiClient {
           return handler.next(options);
         },
         onError: (DioException error, handler) async {
-          // Handle automatic token refresh on 401
-          final isAuthEndpoint = error.requestOptions.path.contains('/auth/login') ||
-              error.requestOptions.path.contains('/auth/token/refresh') ||
-              error.requestOptions.path.contains('/auth/register');
+          final path = error.requestOptions.path;
+          final isAuthEndpoint = path.contains('/auth/login') ||
+              path.contains('/auth/token/refresh') ||
+              path.contains('/auth/register') ||
+              path.contains('/auth/otp/') ||
+              path.contains('/auth/password/');
 
           if (error.response?.statusCode == 401 && !isAuthEndpoint) {
             final refreshToken = await secureStorageService.getRefreshToken();
             if (refreshToken != null && refreshToken.isNotEmpty) {
               try {
-                // Create a standalone Dio instance to avoid interceptor recursion
-                final refreshDio = Dio(
-                  BaseOptions(
-                    baseUrl: ApiEndpoints.baseUrl,
-                    headers: {'Content-Type': 'application/json'},
-                  ),
-                );
+                final refreshClient = _refreshDio ??
+                    Dio(
+                      BaseOptions(
+                        baseUrl: ApiEndpoints.baseUrl,
+                        connectTimeout: const Duration(seconds: 15),
+                        receiveTimeout: const Duration(seconds: 15),
+                        headers: Map<String, dynamic>.from(defaultHeaders),
+                      ),
+                    );
 
-                final response = await refreshDio.post(
+                final response = await refreshClient.post(
                   ApiEndpoints.tokenRefresh,
                   data: {'refresh': refreshToken},
                 );
 
-                if (response.statusCode == 200 && response.data != null) {
-                  final newAccess = response.data['access'] as String;
-                  final newRefresh = response.data['refresh'] as String;
+                if (response.statusCode == 200 && response.data is Map) {
+                  final data = response.data as Map;
+                  final newAccess = data['access'] as String?;
+                  final newRefresh = data['refresh'] as String? ?? refreshToken;
 
-                  await secureStorageService.saveTokens(
-                    access: newAccess,
-                    refresh: newRefresh,
-                  );
+                  if (newAccess != null && newAccess.isNotEmpty) {
+                    await secureStorageService.saveTokens(
+                      access: newAccess,
+                      refresh: newRefresh,
+                    );
 
-                  // Update header for retry
-                  final requestOptions = error.requestOptions;
-                  requestOptions.headers['Authorization'] = 'Bearer $newAccess';
+                    final requestOptions = error.requestOptions;
+                    requestOptions.headers['Authorization'] = 'Bearer $newAccess';
 
-                  // Retry the original failed request
-                  final retryResponse = await dio.fetch(requestOptions);
-                  return handler.resolve(retryResponse);
+                    final retryResponse = await dio.fetch(requestOptions);
+                    return handler.resolve(retryResponse);
+                  }
                 }
               } catch (_) {
-                // Refresh failed: session expired
                 await secureStorageService.clearTokens();
                 onSessionExpired?.call();
               }
@@ -94,21 +103,29 @@ class ApiClient {
     );
   }
 
+  Future<Response<T>> _execute<T>(Future<Response<T>> Function() call) async {
+    try {
+      return await call();
+    } on DioException catch (e) {
+      throw ApiException.fromDioException(e);
+    }
+  }
+
   // --- Convenience HTTP Methods ---
   Future<Response> get(
     String path, {
     Map<String, dynamic>? queryParameters,
     Options? options,
-  }) async {
-    try {
-      return await dio.get(
+    CancelToken? cancelToken,
+  }) {
+    return _execute(
+      () => dio.get(
         path,
         queryParameters: queryParameters,
         options: options,
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDioException(e);
-    }
+        cancelToken: cancelToken,
+      ),
+    );
   }
 
   Future<Response> post(
@@ -116,17 +133,17 @@ class ApiClient {
     dynamic data,
     Map<String, dynamic>? queryParameters,
     Options? options,
-  }) async {
-    try {
-      return await dio.post(
+    CancelToken? cancelToken,
+  }) {
+    return _execute(
+      () => dio.post(
         path,
         data: data,
         queryParameters: queryParameters,
         options: options,
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDioException(e);
-    }
+        cancelToken: cancelToken,
+      ),
+    );
   }
 
   Future<Response> patch(
@@ -134,17 +151,17 @@ class ApiClient {
     dynamic data,
     Map<String, dynamic>? queryParameters,
     Options? options,
-  }) async {
-    try {
-      return await dio.patch(
+    CancelToken? cancelToken,
+  }) {
+    return _execute(
+      () => dio.patch(
         path,
         data: data,
         queryParameters: queryParameters,
         options: options,
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDioException(e);
-    }
+        cancelToken: cancelToken,
+      ),
+    );
   }
 
   Future<Response> delete(
@@ -152,16 +169,16 @@ class ApiClient {
     dynamic data,
     Map<String, dynamic>? queryParameters,
     Options? options,
-  }) async {
-    try {
-      return await dio.delete(
+    CancelToken? cancelToken,
+  }) {
+    return _execute(
+      () => dio.delete(
         path,
         data: data,
         queryParameters: queryParameters,
         options: options,
-      );
-    } on DioException catch (e) {
-      throw ApiException.fromDioException(e);
-    }
+        cancelToken: cancelToken,
+      ),
+    );
   }
 }

@@ -17,10 +17,12 @@ class MiniPlayer extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final totalSeconds = player.duration.inMilliseconds;
-    final currentSeconds = player.position.inMilliseconds;
-    final progress = (totalSeconds > 0)
-        ? (currentSeconds / totalSeconds).clamp(0.0, 1.0)
+    final totalMs = player.duration > Duration.zero
+        ? player.duration.inMilliseconds
+        : track.duration * 1000;
+    final currentMs = player.position.inMilliseconds;
+    final progress = (totalMs > 0)
+        ? (currentMs / totalMs).clamp(0.0, 1.0)
         : 0.0;
 
     return GestureDetector(

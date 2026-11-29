@@ -8,14 +8,20 @@ class SecureStorageService {
   static const _keySavedEmail = 'saved_email';
   static const _keyOnboardingSeen = 'has_seen_onboarding';
 
-  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  final FlutterSecureStorage _secureStorage;
+
+  SecureStorageService({FlutterSecureStorage? storage})
+      : _secureStorage = storage ??
+            const FlutterSecureStorage(
+              aOptions: AndroidOptions(encryptedSharedPreferences: true),
+            );
 
   // --- Secure Tokens ---
   Future<void> saveTokens({required String access, required String refresh}) async {
-    await _secureStorage.write(key: _keyAccessToken, value: access);
-    await _secureStorage.write(key: _keyRefreshToken, value: refresh);
+    await Future.wait([
+      _secureStorage.write(key: _keyAccessToken, value: access),
+      _secureStorage.write(key: _keyRefreshToken, value: refresh),
+    ]);
   }
 
   Future<void> saveAccessToken(String access) async {
@@ -31,8 +37,10 @@ class SecureStorageService {
   }
 
   Future<void> clearTokens() async {
-    await _secureStorage.delete(key: _keyAccessToken);
-    await _secureStorage.delete(key: _keyRefreshToken);
+    await Future.wait([
+      _secureStorage.delete(key: _keyAccessToken),
+      _secureStorage.delete(key: _keyRefreshToken),
+    ]);
   }
 
   // --- Biometrics & Security ---

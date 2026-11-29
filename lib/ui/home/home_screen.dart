@@ -279,7 +279,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-              // Bottom padding for miniplayer
+              // Bottom load more & padding for miniplayer
+              if (music.hasMoreTracks && music.allTracks.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    child: music.isLoadingMore
+                        ? const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(8.0),
+                              child: CircularProgressIndicator(color: AppColors.primary),
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => music.loadMoreTracks(),
+                            icon: const Icon(Icons.expand_more_rounded),
+                            label: const Text('بارگذاری ترانه‌های بیشتر'),
+                          ),
+                  ),
+                ),
+
               const SliverToBoxAdapter(
                 child: SizedBox(height: 100),
               ),
