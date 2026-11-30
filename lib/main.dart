@@ -17,11 +17,15 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Initialize JustAudioBackground for system notification & lock-screen media controls
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'com.soundify.channel.audio',
-    androidNotificationChannelName: 'Soundify Music Playback',
-    androidNotificationOngoing: true,
-  );
+  try {
+    await JustAudioBackground.init(
+      androidNotificationChannelId: 'com.soundify.channel.audio',
+      androidNotificationChannelName: 'Soundify Music Playback',
+      androidNotificationOngoing: true,
+    );
+  } catch (e) {
+    debugPrint('JustAudioBackground init failed: $e');
+  }
 
   final secureStorageService = SecureStorageService();
   final securityService = SecurityService();
