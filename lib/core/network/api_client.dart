@@ -30,20 +30,27 @@ class ApiClient {
 
   void _setupInterceptors() {
     _dio.interceptors.add(
-      InterceptorsWrapper(
+      QueuedInterceptorsWrapper(
         // ───── قبل از ارسال هر درخواست ─────
         onRequest: (options, handler) async {
-          final token = await _storage.getAccessToken();
-          if (token != null) {
-            options.headers['Authorization'] = 'Bearer $token';
+          if (!options.headers.containsKey('Authorization')) {
+            final token = await _storage.getAccessToken();
+            if (token != null) {
+              options.headers['Authorization'] = 'Bearer $token';
+            }
           }
           return handler.next(options); // ادامه بده، درخواست رو بفرست
         },
 
         // ───── وقتی پاسخ خطا داشت ─────
         onError: (DioException error, handler) async {
-          // فقط 401 (توکن منقضی) رو خاص مدیریت می‌کنیم
-          if (error.response?.statusCode == 401) {
+          final path = error.requestOptions.path;
+          final isAuthPath = path.contains('/auth/login') ||
+              path.contains('/auth/register') ||
+              path.contains('/auth/token/refresh');
+
+          // فقط 401 (توکن منقضی) در اندپوینت‌های غیرورودی رو خاص مدیریت می‌کنیم
+          if (error.response?.statusCode == 401 && !isAuthPath) {
             final refreshed = await _tryRefreshToken();
             if (refreshed) {
               // توکن جدید گرفتیم — درخواست اصلی رو دوباره بفرست
@@ -71,18 +78,30 @@ class ApiClient {
       final refreshToken = await _storage.getRefreshToken();
       if (refreshToken == null) return false;
 
-      final response = await _dio.post(
+      // یک Dio مستقل می‌سازیم تا در صف QueuedInterceptorsWrapper گیر نکند (جلوگیری از Deadlock)
+      final refreshDio = Dio(
+        BaseOptions(
+          baseUrl: _dio.options.baseUrl,
+          connectTimeout: _dio.options.connectTimeout,
+          receiveTimeout: _dio.options.receiveTimeout,
+          headers: Map<String, dynamic>.from(_dio.options.headers),
+        ),
+      )..httpClientAdapter = _dio.httpClientAdapter;
+
+      final response = await refreshDio.post(
         ApiEndpoints.tokenRefresh,
         data: {'refresh': refreshToken},
-        options: Options(headers: {'Authorization': null}), // بدون توکن قدیمی
       );
 
-      final newAccessToken = response.data['access'] as String?;
+      final data = response.data;
+      if (data is! Map) return false;
+      final newAccessToken = data['access'] as String?;
       if (newAccessToken == null) return false;
+      final newRefreshToken = data['refresh'] as String? ?? refreshToken;
 
       await _storage.saveTokens(
         accessToken: newAccessToken,
-        refreshToken: refreshToken, // refresh token تغییر نمی‌کند
+        refreshToken: newRefreshToken,
       );
       return true;
     } catch (_) {

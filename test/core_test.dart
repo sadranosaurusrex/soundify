@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:soundify/core/constants/api_endpoints.dart';
 import 'package:soundify/core/constants/app_colors.dart';
+import 'package:soundify/core/network/api_client.dart';
 import 'package:soundify/core/network/api_exceptions.dart';
 import 'package:soundify/core/storage/secure_storage_service.dart';
 import 'package:soundify/core/theme/app_theme.dart';
@@ -57,6 +60,37 @@ class _FakeSecureStorage extends Fake implements FlutterSecureStorage {
   }) async {
     _store.remove(key);
   }
+}
+
+/// شبیه‌ساز سرور در تست: به جای اینترنت واقعی، درخواست Dio را در حافظه جواب می‌دهد
+class _FakeHttpAdapter implements HttpClientAdapter {
+  final Future<ResponseBody> Function(RequestOptions options) onFetch;
+  final List<RequestOptions> requests = [];
+
+  _FakeHttpAdapter(this.onFetch);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requests.add(options);
+    return onFetch(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ResponseBody _jsonResponse(Map<String, dynamic> body, int statusCode) {
+  return ResponseBody.fromString(
+    jsonEncode(body),
+    statusCode,
+    headers: {
+      Headers.contentTypeHeader: ['application/json'],
+    },
+  );
 }
 
 void main() {
@@ -309,6 +343,96 @@ void main() {
       final ex = ApiException.fromDioException(e);
 
       expect(ex.message, equals('درخواست لغو شد.'));
+    });
+  });
+
+  group('ApiClient Tests', () {
+    late SecureStorageService storage;
+    late Dio dio;
+    late ApiClient client;
+
+    Dio createTestDio(_FakeHttpAdapter adapter) {
+      return Dio(
+        BaseOptions(
+          baseUrl: ApiEndpoints.baseUrl,
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'User-Agent': 'SoundifyApp/1.0 (Flutter; Android)',
+          },
+        ),
+      )..httpClientAdapter = adapter;
+    }
+
+    setUp(() {
+      storage = SecureStorageService(storage: _FakeSecureStorage());
+    });
+
+    test('injects Bearer token and User-Agent header automatically', () async {
+      await storage.saveTokens(accessToken: 'my_jwt', refreshToken: 'my_ref');
+
+      final adapter = _FakeHttpAdapter(
+        (options) async => _jsonResponse({'status': 'ok'}, 200),
+      );
+      dio = createTestDio(adapter);
+      client = ApiClient(storage: storage, dio: dio);
+
+      final res = await client.get('/tracks');
+
+      expect(res.statusCode, equals(200));
+      expect(adapter.requests.single.headers['Authorization'], equals('Bearer my_jwt'));
+      expect(
+        adapter.requests.single.headers['User-Agent'],
+        equals('SoundifyApp/1.0 (Flutter; Android)'),
+      );
+    });
+
+    test('refreshes expired token on 401 and retries original request', () async {
+      await storage.saveTokens(accessToken: 'old_acc', refreshToken: 'valid_ref');
+
+      var trackCalls = 0;
+      final adapter = _FakeHttpAdapter((options) async {
+        if (options.path == ApiEndpoints.tokenRefresh) {
+          return _jsonResponse({'access': 'new_acc'}, 200);
+        }
+        trackCalls++;
+        if (trackCalls == 1) {
+          return _jsonResponse({'detail': 'Token expired'}, 401);
+        }
+        expect(options.headers['Authorization'], equals('Bearer new_acc'));
+        return _jsonResponse({'tracks': []}, 200);
+      });
+
+      dio = createTestDio(adapter);
+      client = ApiClient(storage: storage, dio: dio);
+
+      final res = await client.get('/tracks');
+
+      expect(res.statusCode, equals(200));
+      expect(trackCalls, equals(2));
+      expect(await storage.getAccessToken(), equals('new_acc'));
+      expect(await storage.getRefreshToken(), equals('valid_ref'));
+    });
+
+    test('clears tokens and throws ApiException when refresh fails', () async {
+      await storage.saveTokens(accessToken: 'old_acc', refreshToken: 'expired_ref');
+
+      final adapter = _FakeHttpAdapter((options) async {
+        if (options.path == ApiEndpoints.tokenRefresh) {
+          return _jsonResponse({'detail': 'Refresh expired'}, 401);
+        }
+        return _jsonResponse({'detail': 'Unauthorized'}, 401);
+      });
+
+      dio = createTestDio(adapter);
+      client = ApiClient(storage: storage, dio: dio);
+
+      await expectLater(
+        client.get('/users/me'),
+        throwsA(isA<ApiException>()),
+      );
+      expect(await storage.getAccessToken(), isNull);
+      expect(await storage.getRefreshToken(), isNull);
     });
   });
 }
