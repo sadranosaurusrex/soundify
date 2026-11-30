@@ -28,13 +28,11 @@ subprojects {
 }
 subprojects {
     plugins.withId("com.android.library") {
-        if (!project.state.executed) {
-            project.afterEvaluate {
-                project.extensions
-                    .findByType(com.android.build.api.dsl.LibraryExtension::class.java)
-                    ?.compileSdk = 36
+        extensions
+            .findByType(com.android.build.api.variant.LibraryAndroidComponentsExtension::class.java)
+            ?.finalizeDsl { extension ->
+                extension.compileSdk = 36
             }
-        }
     }
 }
 subprojects {
