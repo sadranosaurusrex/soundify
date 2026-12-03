@@ -4,10 +4,13 @@ import 'package:provider/provider.dart';
 import 'package:soundify/core/network/api_client.dart';
 import 'package:soundify/core/storage/secure_storage_service.dart';
 import 'package:soundify/core/theme/app_theme.dart';
+import 'package:soundify/models/playlist_model.dart';
 import 'package:soundify/providers/auth_provider.dart';
+import 'package:soundify/providers/music_provider.dart';
 import 'package:soundify/services/security_service.dart';
 import 'package:soundify/ui/auth/login_screen.dart';
 import 'package:soundify/ui/auth/otp_verification_screen.dart';
+import 'package:soundify/ui/library/library_screen.dart';
 import 'package:soundify/ui/widgets/custom_text_field.dart';
 import 'package:soundify/ui/widgets/error_retry_view.dart';
 
@@ -20,6 +23,35 @@ class _StubStorage extends Fake implements SecureStorageService {
 }
 
 class _StubSecurity extends Fake implements SecurityService {}
+
+class _FakeMusicProvider extends MusicProvider {
+  _FakeMusicProvider()
+      : super(apiClient: ApiClient(secureStorageService: _StubStorage()));
+
+  String? createdPlaylistName;
+
+  @override
+  Future<void> fetchPlaylists() async {}
+
+  @override
+  Future<void> fetchFavorites() async {}
+
+  @override
+  Future<PlaylistModel?> createPlaylist({
+    required String name,
+    String? description,
+    bool isPublic = false,
+  }) async {
+    createdPlaylistName = name;
+    return PlaylistModel(
+      id: 1,
+      name: name,
+      description: description,
+      isPublic: isPublic,
+      trackCount: 0,
+    );
+  }
+}
 
 Widget _wrapWithApp(Widget child, {AuthProvider? auth}) {
   return MultiProvider(
@@ -114,6 +146,53 @@ void main() {
       await tester.pump();
 
       expect(find.text('لطفاً کد تایید را وارد کنید.'), findsOneWidget);
+    });
+  });
+
+  group('Library Screen Dialog Regression Tests', () {
+    testWidgets('Create playlist dialog closes cleanly on cancel without controller dispose crash', (tester) async {
+      final music = _FakeMusicProvider();
+      await tester.pumpWidget(
+        ChangeNotifierProvider<MusicProvider>.value(
+          value: music,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const LibraryScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.add_rounded).first);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('انصراف'));
+      await tester.pumpAndSettle();
+
+      expect(music.createdPlaylistName, isNull);
+    });
+
+    testWidgets('Create playlist dialog submits and closes cleanly on create', (tester) async {
+      final music = _FakeMusicProvider();
+      await tester.pumpWidget(
+        ChangeNotifierProvider<MusicProvider>.value(
+          value: music,
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: const LibraryScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.add_rounded).first);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'My Playlist');
+      await tester.tap(find.text('ایجاد'));
+      await tester.pumpAndSettle();
+
+      expect(music.createdPlaylistName, equals('My Playlist'));
     });
   });
 }

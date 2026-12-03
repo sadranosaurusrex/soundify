@@ -4,6 +4,7 @@ import '../../core/constants/app_colors.dart';
 import '../../providers/music_provider.dart';
 import '../widgets/error_retry_view.dart';
 import '../widgets/loading_indicator.dart';
+import '../widgets/playlist_form_dialog.dart';
 import '../widgets/track_tile.dart';
 import 'playlist_detail_screen.dart';
 
@@ -35,80 +36,31 @@ class _LibraryScreenState extends State<LibraryScreen>
     super.dispose();
   }
 
-  void _showCreatePlaylistDialog() {
-    final nameCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    bool isPublic = false;
-
-    showDialog(
+  Future<void> _showCreatePlaylistDialog() async {
+    final result = await showDialog<PlaylistFormResult>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: AppColors.surface,
-          title: const Text('پلی‌لیست جدید', style: TextStyle(color: AppColors.textPrimary)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                autofocus: true,
-                style: const TextStyle(color: AppColors.textPrimary),
-                decoration: const InputDecoration(labelText: 'نام پلی‌لیست'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: descCtrl,
-                style: const TextStyle(color: AppColors.textPrimary),
-                decoration: const InputDecoration(labelText: 'توضیحات (اختیاری)'),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                activeThumbColor: AppColors.primary,
-                title: const Text(
-                  'پلی‌لیست عمومی',
-                  style: TextStyle(color: AppColors.textPrimary, fontSize: 14),
-                ),
-                value: isPublic,
-                onChanged: (val) => setDialogState(() => isPublic = val),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(minimumSize: const Size(80, 40)),
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) return;
-                Navigator.of(ctx).pop();
-                final music = context.read<MusicProvider>();
-                final created = await music.createPlaylist(
-                  name: nameCtrl.text.trim(),
-                  description: descCtrl.text.trim(),
-                  isPublic: isPublic,
-                );
-                if (!mounted) return;
-                if (created == null && music.actionError != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(music.actionError!),
-                      backgroundColor: AppColors.error,
-                    ),
-                  );
-                }
-              },
-              child: const Text('ایجاد'),
-            ),
-          ],
-        ),
+      builder: (_) => const PlaylistFormDialog(
+        title: 'پلی‌لیست جدید',
+        confirmLabel: 'ایجاد',
       ),
-    ).then((_) {
-      nameCtrl.dispose();
-      descCtrl.dispose();
-    });
+    );
+    if (result == null || !mounted) return;
+
+    final music = context.read<MusicProvider>();
+    final created = await music.createPlaylist(
+      name: result.name,
+      description: result.description,
+      isPublic: result.isPublic,
+    );
+    if (!mounted) return;
+    if (created == null && music.actionError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(music.actionError!),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    }
   }
 
   @override

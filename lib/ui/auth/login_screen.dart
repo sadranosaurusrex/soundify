@@ -76,7 +76,7 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void _openOtpVerification() {
+  Future<void> _openOtpVerification() async {
     final currentEmail = _emailController.text.trim();
     if (currentEmail.contains('@') && currentEmail.contains('.')) {
       Navigator.of(context).push(
@@ -90,50 +90,19 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    final emailCtrl = TextEditingController();
-    showDialog(
+    final email = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text(
-          'تأیید حساب با کد یکبار مصرف',
-          style: TextStyle(color: AppColors.textPrimary, fontSize: 17),
+      builder: (_) => const _OtpEmailDialog(),
+    );
+    if (email == null || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OtpVerificationScreen(
+          email: email,
+          autoRequestOtp: true,
         ),
-        content: TextField(
-          controller: emailCtrl,
-          keyboardType: TextInputType.emailAddress,
-          textDirection: TextDirection.ltr,
-          style: const TextStyle(color: AppColors.textPrimary),
-          decoration: const InputDecoration(
-            labelText: 'ایمیل ثبت‌نام شده',
-            hintText: 'student@example.com',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(minimumSize: const Size(90, 40)),
-            onPressed: () {
-              final email = emailCtrl.text.trim();
-              if (!email.contains('@') || !email.contains('.')) return;
-              Navigator.of(ctx).pop();
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => OtpVerificationScreen(
-                    email: email,
-                    autoRequestOtp: true,
-                  ),
-                ),
-              );
-            },
-            child: const Text('ارسال کد'),
-          ),
-        ],
       ),
-    ).then((_) => emailCtrl.dispose());
+    );
   }
 
   Future<void> _loginWithBiometrics() async {
@@ -348,6 +317,59 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _OtpEmailDialog extends StatefulWidget {
+  const _OtpEmailDialog();
+
+  @override
+  State<_OtpEmailDialog> createState() => _OtpEmailDialogState();
+}
+
+class _OtpEmailDialogState extends State<_OtpEmailDialog> {
+  final _emailCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text(
+        'تأیید حساب با کد یکبار مصرف',
+        style: TextStyle(color: AppColors.textPrimary, fontSize: 17),
+      ),
+      content: TextField(
+        controller: _emailCtrl,
+        keyboardType: TextInputType.emailAddress,
+        textDirection: TextDirection.ltr,
+        style: const TextStyle(color: AppColors.textPrimary),
+        decoration: const InputDecoration(
+          labelText: 'ایمیل ثبت‌نام شده',
+          hintText: 'student@example.com',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(minimumSize: const Size(90, 40)),
+          onPressed: () {
+            final email = _emailCtrl.text.trim();
+            if (!email.contains('@') || !email.contains('.')) return;
+            Navigator.of(context).pop(email);
+          },
+          child: const Text('ارسال کد'),
+        ),
+      ],
     );
   }
 }
