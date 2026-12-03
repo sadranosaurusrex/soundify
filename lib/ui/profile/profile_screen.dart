@@ -22,36 +22,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  void _showEditProfileDialog() {
+  Future<void> _showEditProfileDialog() async {
     final auth = context.read<AuthProvider>();
-    final nameCtrl = TextEditingController(text: auth.currentUser?.displayName ?? '');
-
-    showDialog(
+    final newName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('ویرایش مشخصات', style: TextStyle(color: AppColors.textPrimary)),
-        content: TextField(
-          controller: nameCtrl,
-          style: const TextStyle(color: AppColors.textPrimary),
-          decoration: const InputDecoration(labelText: 'نام نمایشی جدید'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(minimumSize: const Size(80, 40)),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              await auth.updateProfile(displayName: nameCtrl.text.trim());
-            },
-            child: const Text('ذخیره'),
-          ),
-        ],
+      builder: (_) => _EditProfileDialog(
+        initialName: auth.currentUser?.displayName ?? '',
       ),
     );
+    if (newName == null || !mounted) return;
+    await auth.updateProfile(displayName: newName);
   }
 
   void _confirmLogout() {
@@ -206,8 +186,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
                     ),
                     value: auth.isBiometricEnabled,
-                    onChanged: (val) {
-                      auth.toggleBiometric(val);
+                    onChanged: (val) async {
+                      final ok = await auth.toggleBiometric(val);
+                      if (!ok && val && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('تایید بیومتریک انجام نشد یا در این دستگاه فعال نیست.'),
+                            backgroundColor: AppColors.warning,
+                          ),
+                        );
+                      }
                     },
                   ),
                 ],
@@ -368,6 +356,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EditProfileDialog extends StatefulWidget {
+  final String initialName;
+
+  const _EditProfileDialog({required this.initialName});
+
+  @override
+  State<_EditProfileDialog> createState() => _EditProfileDialogState();
+}
+
+class _EditProfileDialogState extends State<_EditProfileDialog> {
+  late final TextEditingController _nameCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text('ویرایش مشخصات', style: TextStyle(color: AppColors.textPrimary)),
+      content: TextField(
+        controller: _nameCtrl,
+        autofocus: true,
+        style: const TextStyle(color: AppColors.textPrimary),
+        decoration: const InputDecoration(labelText: 'نام نمایشی جدید'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('انصراف', style: TextStyle(color: AppColors.textSecondary)),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(minimumSize: const Size(80, 40)),
+          onPressed: () => Navigator.of(context).pop(_nameCtrl.text.trim()),
+          child: const Text('ذخیره'),
+        ),
+      ],
     );
   }
 }

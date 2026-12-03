@@ -54,6 +54,17 @@ class AuthProvider extends ChangeNotifier {
 
       final token = await secureStorageService.getAccessToken();
       if (token != null && token.isNotEmpty) {
+        if (_isBiometricEnabled) {
+          final bioOk = await securityService.authenticateWithBiometrics(
+            reason: 'برای ورود به ساندیفای هویت خود را تایید کنید',
+          );
+          if (!bioOk) {
+            _isLoading = false;
+            notifyListeners();
+            return false;
+          }
+        }
+
         final res = await apiClient.get(ApiEndpoints.userMe);
         if (res.statusCode == 200 && res.data != null) {
           _currentUser = UserModel.fromJson(res.data as Map<String, dynamic>);
@@ -303,7 +314,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   // --- Toggle Biometrics ---
-  Future<void> toggleBiometric(bool enable) async {
+  Future<bool> toggleBiometric(bool enable) async {
     if (enable) {
       final authenticated = await securityService.authenticateWithBiometrics(
         reason: 'تایید هویت جهت فعال‌سازی ورود بیومتریک',
@@ -311,12 +322,17 @@ class AuthProvider extends ChangeNotifier {
       if (authenticated) {
         await secureStorageService.setBiometricEnabled(true);
         _isBiometricEnabled = true;
+        notifyListeners();
+        return true;
       }
+      notifyListeners();
+      return false;
     } else {
       await secureStorageService.setBiometricEnabled(false);
       _isBiometricEnabled = false;
+      notifyListeners();
+      return true;
     }
-    notifyListeners();
   }
 
   // --- Update Profile ---

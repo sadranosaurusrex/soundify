@@ -211,6 +211,48 @@ void main() {
       expect(auth.isAuthenticated, isFalse);
       expect(await storage.getAccessToken(), isNull);
     });
+
+    test('checkInitialAuth requires biometric when enabled and preserves token on cancel', () async {
+      await storage.saveTokens(access: 'acc_token', refresh: 'ref_token');
+      await storage.setBiometricEnabled(true);
+      security.authResult = false;
+
+      var userMeCalled = false;
+      apiClient.onGet = (path, query) async {
+        userMeCalled = true;
+        return _ok(path, {});
+      };
+
+      final ok = await auth.checkInitialAuth();
+
+      expect(ok, isFalse);
+      expect(auth.isAuthenticated, isFalse);
+      expect(auth.isBiometricEnabled, isTrue);
+      expect(userMeCalled, isFalse);
+      expect(await storage.getAccessToken(), equals('acc_token'));
+    });
+
+    test('checkInitialAuth succeeds when biometric passes and loads user profile', () async {
+      await storage.saveTokens(access: 'acc_token', refresh: 'ref_token');
+      await storage.setBiometricEnabled(true);
+      security.authResult = true;
+
+      apiClient.onGet = (path, query) async {
+        expect(path, equals(ApiEndpoints.userMe));
+        return _ok(path, {
+          'id': 1,
+          'username': 'sadra',
+          'email': 'sadra@example.com',
+          'display_name': 'Sadra',
+        });
+      };
+
+      final ok = await auth.checkInitialAuth();
+
+      expect(ok, isTrue);
+      expect(auth.isAuthenticated, isTrue);
+      expect(auth.currentUser?.username, equals('sadra'));
+    });
   });
 
   group('MusicProvider Tests', () {
